@@ -8,6 +8,7 @@ import com.uav.iotbackend.exception.NotFoundException;
 import com.uav.iotbackend.repository.DeviceRepository;
 import com.uav.iotbackend.repository.ReadingRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -18,12 +19,29 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 @Service
-@RequiredArgsConstructor
 public class ReadingService {
 
     private final DeviceRepository deviceRepository;
     private final ReadingRepository readingRepository;
     private final ReadingValidator validator;
+    private final AlertService alertService;
+
+    public ReadingService(DeviceRepository deviceRepository,
+                          ReadingRepository readingRepository,
+                          ReadingValidator validator) {
+        this(deviceRepository, readingRepository, validator, null);
+    }
+
+    @Autowired
+    public ReadingService(DeviceRepository deviceRepository,
+                          ReadingRepository readingRepository,
+                          ReadingValidator validator,
+                          AlertService alertService) {
+        this.deviceRepository = deviceRepository;
+        this.readingRepository = readingRepository;
+        this.validator = validator;
+        this.alertService = alertService;
+    }
 
     /** Kết quả lưu: bản ghi và cờ cho biết có phải bản trùng không */
     public record SaveResult(Reading reading, boolean duplicated) {}
@@ -59,7 +77,11 @@ public class ReadingService {
         r.setReceivedAt(Instant.now());
 
         try {
-            return new SaveResult(readingRepository.save(r), false);
+            Reading saved = readingRepository.save(r);
+            if (alertService != null) {
+                alertService.evaluateReading(device, saved);
+            }
+            return new SaveResult(saved, false);
         } catch (DataIntegrityViolationException e) {
             // Hai request cùng measurementId đến đúng cùng lúc: UNIQUE của MySQL chặn bản thứ hai
             var saved = readingRepository.findByMeasurementId(req.measurementId())
