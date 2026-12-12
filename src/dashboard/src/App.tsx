@@ -2,8 +2,15 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { sensorService, type DataSource } from './services/sensorService';
 import type { SensorNode, MetricHistoryPoint } from './types/sensor';
-import { Sidebar } from './components/Sidebar';
+import { Sidebar, type NavTab } from './components/Sidebar';
 import { MissionsView } from './features/missions/MissionsView';
+import { FarmsZonesView } from './features/platform/FarmsZonesView';
+import { DevicesView } from './features/platform/DevicesView';
+import { SensorMapView } from './features/platform/SensorMapView';
+import { ZoneComparisonView } from './features/platform/ZoneComparisonView';
+import { AlertsView } from './features/platform/AlertsView';
+import { ReportsView } from './features/platform/ReportsView';
+import { clearAuthSession, getStoredUser, loginApi, type AuthUser } from './services/apiClient';
 import { 
   Plane, 
   Search, 
@@ -55,7 +62,12 @@ function stableUnitInterval(seed: string): number {
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'sensors' | 'missions'>('missions');
+  const [activeTab, setActiveTab] = useState<NavTab>('sensors');
+  const [authUser, setAuthUser] = useState<AuthUser | null>(() => getStoredUser());
+  const [isLoginOpen, setIsLoginOpen] = useState(false);
+  const [loginUsername, setLoginUsername] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState<string | null>(null);
   const [sensors, setSensors] = useState<SensorNode[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isError, setIsError] = useState<boolean>(false);
@@ -141,9 +153,34 @@ export default function App() {
     ? liveHistory.data
     : fallbackChartData;
 
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError(null);
+    try {
+      const user = await loginApi(loginUsername.trim(), loginPassword);
+      setAuthUser(user);
+      setIsLoginOpen(false);
+      setLoginPassword('');
+      fetchSensorsData();
+    } catch (err) {
+      setLoginError((err as Error).message);
+    }
+  };
+
+  const handleLogout = () => {
+    clearAuthSession();
+    setAuthUser(null);
+  };
+
   return (
     <div className="min-h-screen bg-slate-100/70 text-slate-800 font-sans flex">
-      <Sidebar activeTab={activeTab} onSelectTab={setActiveTab} />
+      <Sidebar
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        authUser={authUser}
+        onOpenLogin={() => setIsLoginOpen(true)}
+        onLogout={handleLogout}
+      />
 
       <div className="flex-1 flex flex-col min-w-0">
         <header className="bg-white border-b border-slate-200 px-6 py-3 flex flex-wrap items-center justify-between gap-4 shrink-0 shadow-xs">
@@ -193,6 +230,30 @@ export default function App() {
         {activeTab === 'missions' ? (
           <div className="flex-1 p-5 max-w-7xl w-full mx-auto">
             <MissionsView />
+          </div>
+        ) : activeTab === 'map' ? (
+          <div className="flex-1 p-5 max-w-7xl w-full mx-auto">
+            <SensorMapView sensors={sensors} />
+          </div>
+        ) : activeTab === 'comparison' ? (
+          <div className="flex-1 p-5 max-w-7xl w-full mx-auto">
+            <ZoneComparisonView sensors={sensors} />
+          </div>
+        ) : activeTab === 'farms' ? (
+          <div className="flex-1 p-5 max-w-7xl w-full mx-auto">
+            <FarmsZonesView />
+          </div>
+        ) : activeTab === 'devices' ? (
+          <div className="flex-1 p-5 max-w-7xl w-full mx-auto">
+            <DevicesView />
+          </div>
+        ) : activeTab === 'alerts' ? (
+          <div className="flex-1 p-5 max-w-7xl w-full mx-auto">
+            <AlertsView />
+          </div>
+        ) : activeTab === 'reports' ? (
+          <div className="flex-1 p-5 max-w-7xl w-full mx-auto">
+            <ReportsView />
           </div>
         ) : (
           <div className="flex-1 p-5 space-y-4 max-w-7xl w-full mx-auto">
@@ -599,6 +660,25 @@ export default function App() {
           </div>
         )}
       </div>
+
+      {isLoginOpen && (
+        <div className="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
+          <form onSubmit={handleLogin} className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-sm p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-sm text-slate-900">Đăng nhập Spring Boot Backend</h3>
+              <button type="button" onClick={() => setIsLoginOpen(false)} className="text-xs text-slate-400 hover:text-slate-600 cursor-pointer">Đóng</button>
+            </div>
+            {loginError && <div className="bg-rose-50 text-rose-700 text-xs p-2 rounded border border-rose-200">{loginError}</div>}
+            <input required placeholder="Tên đăng nhập" value={loginUsername} onChange={e => setLoginUsername(e.target.value)}
+              className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg" />
+            <input required type="password" placeholder="Mật khẩu" value={loginPassword} onChange={e => setLoginPassword(e.target.value)}
+              className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg" />
+            <button type="submit" className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg cursor-pointer">
+              Đăng nhập (JWT)
+            </button>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
