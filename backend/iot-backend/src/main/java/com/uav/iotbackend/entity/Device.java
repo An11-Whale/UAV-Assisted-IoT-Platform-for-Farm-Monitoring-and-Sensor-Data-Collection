@@ -24,8 +24,16 @@ public class Device {
     private String type;
 
     private String zone;
+
+    @Column(name = "zone_id")
+    private Long zoneId;
+
     private Double latitude;
     private Double longitude;
+
+    @Column(name = "battery_pct")
+    private Double batteryPct = 100.0;
+
     private String status;
 
     @Column(name = "created_at", insertable = false, updatable = false)
