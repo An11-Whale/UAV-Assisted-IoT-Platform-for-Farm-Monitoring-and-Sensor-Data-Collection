@@ -15,6 +15,8 @@ export interface SensorNode {
   farmId: string;           // Mã trang trại
   zoneId: string;           // Mã phân khu (Zone)
   zoneName: string;         // Tên khu vực (VD: Khu Dâu Tây A)
+  latitude?: number | null; // Vĩ độ GPS (F05)
+  longitude?: number | null;// Kinh độ GPS (F05)
   batteryPct: number;       // Dung lượng pin còn lại (%)
   lastMeasurementAt: string | null; // Thời điểm cảm biến ghi nhận giá trị
   lastSyncAt: string | null;        // Thời điểm UAV bay qua thu thập và đồng bộ lên server

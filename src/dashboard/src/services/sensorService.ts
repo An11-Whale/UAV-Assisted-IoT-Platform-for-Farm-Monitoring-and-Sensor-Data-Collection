@@ -1,11 +1,7 @@
 /** API client for latest sensor values and metric history, with mock-data fallback. */
 import type { SensorNode, MetricHistoryPoint } from '../types/sensor';
 import { MOCK_SENSORS } from '../mocks/mockSensors';
-
-// Địa chỉ backend. Mặc định trỏ tới farm-sim (src/farm-sim) chạy ở cổng 8080;
-// đổi bằng biến môi trường, ví dụ file .env:  VITE_API_BASE_URL=http://192.168.1.10:8080/api/v1
-const API_BASE_URL: string =
-  import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080/api/v1';
+import { API_BASE_URL, buildHeaders } from './apiClient';
 
 // Nguồn dữ liệu của lần tải gần nhất: 'live' = backend/farm-sim, 'mock' = dữ liệu dự phòng
 export type DataSource = 'live' | 'mock';
@@ -16,7 +12,7 @@ export const sensorService = {
     try {
       const response = await fetch(`${API_BASE_URL}/sensors/latest`, {
         method: 'GET',
-        headers: { 'Content-Type': 'application/json' },
+        headers: buildHeaders(),
         signal: AbortSignal.timeout(3000) // Timeout sau 3 giây theo đúng NFR
       });
 
@@ -42,7 +38,10 @@ export const sensorService = {
     try {
       const url = `${API_BASE_URL}/sensors/${encodeURIComponent(sensorId)}/history`
         + `?metric=${encodeURIComponent(metric)}&range=${range}`;
-      const response = await fetch(url, { signal: AbortSignal.timeout(3000) });
+      const response = await fetch(url, {
+        headers: buildHeaders(),
+        signal: AbortSignal.timeout(3000)
+      });
       if (!response.ok) return null;
       const payload: unknown = await response.json();
       if (!Array.isArray(payload)) return null;

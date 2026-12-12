@@ -1,24 +1,147 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Plus, Plane, CheckCircle2, Clock, PlayCircle } from 'lucide-react';
 import { INITIAL_MISSIONS } from '../../mocks/mockMissions';
 import type { Mission } from '../../types/mission';
 import { MissionPlannerModal } from './MissionPlannerModal';
 import { MissionDetailPanel } from './MissionDetailPanel';
+import { apiFetch } from '../../services/apiClient';
+
+interface BackendMission {
+  id: number;
+  code: string;
+  name: string;
+  farmId?: number;
+  farmName?: string;
+  uavId: string;
+  status: 'PLANNED' | 'IN_PROGRESS' | 'COMPLETED';
+  progress: number;
+  scheduledAt?: string;
+  waypoints: Array<{
+    id: number;
+    waypointOrder: number;
+    sensorCode: string;
+    sensorName: string;
+    latitude?: number;
+    longitude?: number;
+    altitude?: number;
+    status: 'PENDING' | 'VISITED';
+  }>;
+  notes: Array<{ id: number; author: string; createdAt?: string; content: string }>;
+  results: Array<{
+    sensorCode: string;
+    sensorName: string;
+    collectedAt?: string;
+    soilMoisture?: number;
+    airTemperature?: number;
+    airHumidity?: number;
+    ph?: number;
+    signalQuality?: 'EXCELLENT' | 'GOOD' | 'FAIR';
+  }>;
+}
+
+function mapBackendMission(bm: BackendMission): Mission {
+  return {
+    id: String(bm.id),
+    name: bm.name,
+    farmId: bm.farmId ? String(bm.farmId) : 'farm-01',
+    farmName: bm.farmName ?? 'Nông trại mặc định',
+    uavId: bm.uavId,
+    status: bm.status,
+    progress: bm.progress,
+    scheduledAt: bm.scheduledAt ? bm.scheduledAt.slice(0, 16).replace('T', ' ') : 'Now',
+    waypoints: (bm.waypoints ?? []).map(wp => ({
+      id: String(wp.id),
+      order: wp.waypointOrder,
+      sensorId: wp.sensorCode,
+      sensorName: wp.sensorName ?? wp.sensorCode,
+      latitude: wp.latitude ?? 11.94,
+      longitude: wp.longitude ?? 108.45,
+      altitude: wp.altitude ?? 25,
+      status: wp.status,
+    })),
+    notes: (bm.notes ?? []).map(n => ({
+      id: String(n.id),
+      author: n.author,
+      timestamp: n.createdAt ? n.createdAt.slice(11, 16) : '--:--',
+      content: n.content,
+    })),
+    results: (bm.results ?? []).map(r => ({
+      sensorId: r.sensorCode,
+      sensorName: r.sensorName ?? r.sensorCode,
+      collectedAt: r.collectedAt ? r.collectedAt.slice(11, 19) : '--:--:--',
+      soilMoisture: r.soilMoisture ?? 0,
+      airTemperature: r.airTemperature ?? 0,
+      airHumidity: r.airHumidity ?? 0,
+      ph: r.ph ?? 6.5,
+      signalQuality: r.signalQuality === 'GOOD' || r.signalQuality === 'FAIR' ? r.signalQuality : 'EXCELLENT',
+    })),
+  };
+}
 
 export function MissionsView() {
   const [missions, setMissions] = useState<Mission[]>(INITIAL_MISSIONS);
   const [selectedMissionId, setSelectedMissionId] = useState<string>(INITIAL_MISSIONS[0].id);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [backendConnected, setBackendConnected] = useState(false);
+
+  const loadMissions = async () => {
+    try {
+      const data = await apiFetch<BackendMission[]>('/missions');
+      setBackendConnected(true);
+      if (data.length > 0) {
+        const mapped = data.map(mapBackendMission);
+        setMissions(mapped);
+        setSelectedMissionId(prev => (mapped.some(m => m.id === prev) ? prev : mapped[0].id));
+      }
+    } catch {
+      setBackendConnected(false);
+    }
+  };
+
+  useEffect(() => {
+    loadMissions();
+  }, []);
 
   const selectedMission = missions.find(m => m.id === selectedMissionId) || missions[0];
 
-  const handleCreateMission = (newMission: Mission) => {
-    setMissions(prev => [newMission, ...prev]);
-    setSelectedMissionId(newMission.id);
+  const handleCreateMission = async (newMission: Mission) => {
+    try {
+      const created = await apiFetch<BackendMission>('/missions', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: newMission.name,
+          farmName: newMission.farmName,
+          uavCode: newMission.uavId,
+          waypoints: newMission.waypoints.map(wp => ({
+            sensorCode: wp.sensorId,
+            sensorName: wp.sensorName,
+            latitude: wp.latitude,
+            longitude: wp.longitude,
+            altitude: wp.altitude,
+          })),
+        }),
+      });
+      const mapped = mapBackendMission(created);
+      setMissions(prev => [mapped, ...prev.filter(m => !m.id.startsWith('MSN-'))]);
+      setSelectedMissionId(mapped.id);
+    } catch {
+      setMissions(prev => [newMission, ...prev]);
+      setSelectedMissionId(newMission.id);
+    }
   };
 
-  // Simulate UAV visiting next waypoint, updating progress & generating sensor collection result
-  const handleSimulateStep = (missionId: string) => {
+  const handleSimulateStep = async (missionId: string) => {
+    if (backendConnected && /^\d+$/.test(missionId)) {
+      try {
+        const updated = await apiFetch<BackendMission>(`/missions/${missionId}/advance`, { method: 'POST' });
+        const mapped = mapBackendMission(updated);
+        setMissions(prev => prev.map(m => (m.id === missionId ? mapped : m)));
+        return;
+      } catch {
+        // fallback local
+      }
+    }
+
     setMissions(prev =>
       prev.map(m => {
         if (m.id !== missionId) return m;
@@ -55,7 +178,21 @@ export function MissionsView() {
     );
   };
 
-  const handleAddNote = (missionId: string, content: string) => {
+  const handleAddNote = async (missionId: string, content: string) => {
+    if (backendConnected && /^\d+$/.test(missionId)) {
+      try {
+        const updated = await apiFetch<BackendMission>(`/missions/${missionId}/notes`, {
+          method: 'POST',
+          body: JSON.stringify({ content }),
+        });
+        const mapped = mapBackendMission(updated);
+        setMissions(prev => prev.map(m => (m.id === missionId ? mapped : m)));
+        return;
+      } catch {
+        // fallback local
+      }
+    }
+
     setMissions(prev =>
       prev.map(m =>
         m.id === missionId
@@ -78,12 +215,13 @@ export function MissionsView() {
 
   return (
     <div className="space-y-4">
-      {/* Top Action Bar */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="font-bold text-sm text-slate-900">UAV Flight Mission Planning & Execution</h2>
+          <h2 className="font-bold text-sm text-slate-900">UAV Flight Mission Planning & Execution (F14–F17)</h2>
           <p className="text-xs text-slate-500">
-            Configure farm flight paths, track live mission progress, and inspect collected sensor telemetry
+            {backendConnected
+              ? 'Đã kết nối Backend MySQL (/api/v1/missions)'
+              : 'Đang dùng dữ liệu mẫu cục bộ (đăng nhập Backend để lưu MySQL)'}
           </p>
         </div>
         <button
@@ -94,9 +232,7 @@ export function MissionsView() {
         </button>
       </div>
 
-      {/* Main Split Grid */}
       <div className="grid grid-cols-12 gap-4 items-start">
-        {/* Left List: Missions */}
         <div className="col-span-12 lg:col-span-4 bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
           <div className="p-3 border-b border-slate-100 bg-slate-50/60">
             <h3 className="font-bold text-xs text-slate-700 uppercase tracking-wider">
@@ -145,7 +281,6 @@ export function MissionsView() {
           </div>
         </div>
 
-        {/* Right Detail Panel */}
         <div className="col-span-12 lg:col-span-8">
           {selectedMission && (
             <MissionDetailPanel
